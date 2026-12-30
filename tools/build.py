@@ -139,6 +139,8 @@ def split(title):
     ms = list(PART.finditer(t))
     ms = [x for x in ms if not (x.group(0).strip(' ,:;([/–-').lower().startswith('chapter') and len(ms) > 1)] or ms
     if not ms:
+        m = re.match(r'(.*?\S)\s*:\s*(\d{1,2})$', t)      # "Boom Town : 08"
+        if m: return m.group(1), int(m.group(2)), ''
         m = re.match(r'(.+?)[\s:,(–-]+Prologue\)?$', t, re.I)
         return (m.group(1), 0, '') if m else (t, None, '')
     m = ms[-1]
