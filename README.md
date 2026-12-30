@@ -25,7 +25,9 @@ Use this repository's issues for problems with the site itself, such as episodes
 3. Under **Settings > Secrets and variables > Actions**, add `GCD_USER` and `GCD_PASSWORD` for a GCD account. The GCD allows 30 requests an hour without a login and 4,000 a day with one; each update uses up to 1,000.
 4. Under **Actions**, open **Update and publish** and choose **Run workflow**.
 
-If a new special or annual starts as its own series at the GCD, add its series number to `GROUPS` in `tools/extract.py`, `LIVE` in `tools/update.py`, and the starting data.
+New specials and annuals are found automatically and listed in `data/series.json`. If something else is missing, add it there.
+
+If an update fails, the site stays up with the data it had, and the run is marked as failed so that GitHub can notify you. The usual cause is a changed GCD password: update the `GCD_PASSWORD` secret.
 
 ## Data licence
 

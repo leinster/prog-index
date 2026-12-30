@@ -18,6 +18,9 @@ asof = (re.search(r'\d{4}-\d\d-\d\d', os.path.basename(src)) or ['2026-12-29'])[
 if upd and os.path.exists(upd):
     seen = os.path.join(os.path.dirname(upd), 'checked.json')
     if os.path.exists(seen): asof = max([asof, *json.load(open(seen)).values()])
+    more = os.path.join(os.path.dirname(upd), 'series.json')
+    for x in (json.load(open(more, encoding='utf-8')) if os.path.exists(more) else []):
+        db.execute('insert or ignore into series(id,name,year_began,publisher,grp) values(?,?,?,?,?)', (x['id'], x['name'], x['year'], '', x['grp']))
     byname = {}
     for c, n in db.execute('select creator_id, creator from credit'): byname.setdefault(n, c)
     cid = sid = -1
@@ -71,7 +74,7 @@ for r in base:
     if sid in XSER: seq, label, order = 'x', f'Prog {n} (Christmas {n-1})', XMAS[n] + .5
     elif s['grp'] == 'prog': seq, label, order = 'p', f'Prog {n}', n
     elif s['grp'] == 'megazine':
-        seq, v = MEG[sid]; label, order = f'Megazine {v+" " if v else ""}#{n}', n
+        seq, v = MEG.get(sid, ('m5', '')); label, order = f'Megazine {v+" " if v else ""}#{n}', n
     else:
         yr = (r['key_date'] or r['on_sale_date'] or str(s['year_began'] or ''))[:4]
         num2 = '' if num in ('[nn]', '') else num
