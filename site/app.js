@@ -256,13 +256,17 @@ ${few ? `<h3>${few === 1 ? '1 story' : nf(few) + ' stories'}, latest first</h3>`
   collection() {
     const c = s => I.reduce((n, x, i) => n + (x.seq === s && have.has(i) ? 1 : 0), 0), tot = s => I.filter(x => x.seq === s).length;
     setMark(have, 'Your collection');
-    const FL = [['p', 'Weekly progs', '1 to ' + I.findLast(x => x.seq === 'p').n], ['x', 'Christmas progs', 'Prog 2000 to Prog 2015'], ['m1', 'Megazine Vol. 1', '1 to 20'], ['m2', 'Megazine Vol. 2', '1 to 83'], ['m3', 'Megazine Vol. 3', '1 to 79'], ['m4', 'Megazine Vol. 4', '1 to 18'], ['m5', 'Megazine', '201 onwards']];
+    const hint = { p: '1 to ' + I.findLast(x => x.seq === 'p').n, x: 'Prog 2000 to Prog 2015', m1: '1 to 20', m2: '1 to 83', m3: '1 to 79', m4: '1 to 18', m5: '201 onwards' };
     const sp = I.map((x, i) => [x, i]).filter(x => x[0].seq === 's').sort((a, b) => a[0].label.localeCompare(b[0].label, 'en', { numeric: true }));
     return `<h2>My collection</h2><p class="lead">Type the numbers you own, such as <b>1-500, 520, 1100-1250</b>.</p>
-<p class="sub" id="saved">${esc(saveMsg)}</p>
-<div style="margin-top:16px">${FL.map(([s, n, r]) => `<div class="fld"><label for="c-${s}">${n}<small>${r}</small></label><textarea id="c-${s}" data-seq="${s}" rows="1" spellcheck="false">${esc(text(s))}</textarea><p id="n-${s}">${nf(c(s))} of ${nf(tot(s))}</p></div>`).join('')}</div>
+<p class="sub"><span id="saved">${esc(saveMsg)}</span> <button class="aslink" data-backup="go">Back up</button></p>
+<div style="margin-top:16px">${Object.entries(LISTS).map(([s, n]) => `<div class="fld"><label for="c-${s}">${n}<small>${hint[s]}</small></label><textarea id="c-${s}" data-seq="${s}" rows="1" spellcheck="false">${esc(text(s))}</textarea><p id="n-${s}">${nf(c(s))} of ${nf(tot(s))}</p></div>`).join('')}</div>
 <h3>Specials, annuals and sister titles</h3><div class="cols">${sp.map(([x, i]) => `<label class="tick"><input type="checkbox" data-tick="${i}"${have.has(i) ? ' checked' : ''}><span>${esc(x.label)}</span></label>`).join('')}</div>
-<h3>Weekly progs you’re missing</h3><p id="miss" class="num">${missing()}</p>`;
+<h3>Weekly progs you’re missing</h3><p id="miss" class="num">${missing()}</p>
+<h3 id="backuphead" tabindex="-1">Back up or move your collection</h3><p class="sub">Your list is saved only in this browser, and clearing the browser’s data deletes it. Keep a copy somewhere safe, or use one to move your list to another browser or phone.</p>
+<div class="bar"><button class="btn" data-backup="copy">Copy as text</button><button class="btn" data-backup="file">Save as a file</button></div>
+<div class="fld"><label for="restore">Bring a copy back<small>Paste it here, or choose a file</small></label><textarea id="restore" rows="3" spellcheck="false">${esc(found?.t)}</textarea><p><input type="file" id="restorefile" accept=".txt,text/plain" aria-label="Choose a saved collection file"></p></div>
+<div id="backup" role="status">${backupMsg()}</div>`;
   },
   help() {
     setMark([...GAP.p.all, ...GAP.m.all], 'No stories listed yet');
@@ -293,11 +297,12 @@ function parse(s, seq) {
     for (const [n, i] of map) if (n >= a && n <= z) { got.add(i); any = 1; } if (!any || !map.has(a) || !map.has(z)) bad.push(b);
   } return { got, bad };
 }
+const LISTS = { p: 'Weekly progs', x: 'Christmas progs', m1: 'Megazine Vol. 1', m2: 'Megazine Vol. 2', m3: 'Megazine Vol. 3', m4: 'Megazine Vol. 4', m5: 'Megazine' };
 const pack = () => ({ ...Object.fromEntries(['p', 'x', 'm1', 'm2', 'm3', 'm4', 'm5'].map(s => [s, text(s)])), s: [...have].filter(i => I[i].seq === 's').map(i => I[i].id) });
 function unpack(d) { const h = new Set(); for (const s of ['p', 'x', 'm1', 'm2', 'm3', 'm4', 'm5']) if (d?.[s]) parse(String(d[s]), s).got.forEach(i => h.add(i)); const by = new Map(I.map((x, i) => [x.id, i])); for (const id of d?.s || []) if (by.has(id)) h.add(by.get(id)); return h; }
 const say = m => { saveMsg = m; const e = $('#saved'); if (e) e.textContent = m; };
 let timer, chain = Promise.resolve();
-function changed() { if (!ready) return; say('Saving…'); clearTimeout(timer); timer = setTimeout(() => { const d = pack(); chain = chain.then(() => save(d)).then(() => say(okMsg)).catch(() => say('Couldn’t save that change. Check your connection, then edit the list again.')); }, 500); }
+function changed() { if (!ready) return; undo = null; backupSay = ''; showBackup(); say('Saving…'); clearTimeout(timer); timer = setTimeout(() => { const d = pack(); chain = chain.then(() => save(d)).then(() => say(okMsg)).catch(() => say('Couldn’t save that change. Check your connection, then edit the list again.')); }, 500); }
 let okMsg = '';
 async function store() {
   const lock = b => { ready = !b; if (location.hash === '#collection') lockUI(); };
@@ -313,7 +318,55 @@ async function store() {
     have = unpack(d); lock(false); say('Changes are saved in this browser only.'); refresh();
   } catch { say('Your saved collection couldn’t be loaded, so changes are turned off. Reload the page to try again.'); }
 }
-const lockUI = () => view.querySelectorAll('textarea,[data-tick]').forEach(e => e.disabled = !ready);
+// Backups are plain text, one list or special per line. People keep these, so older ones must always load.
+const today = () => new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+const backupText = () => [`Prog index collection, ${today()}`, ...Object.entries(LISTS).filter(([s]) => text(s)).map(([s, n]) => `${n}: ${text(s)}`),
+  ...[...have].filter(i => I[i].seq === 's').sort((a, b) => a - b).map(i => `Special ${I[i].id}: ${I[i].label}`)].join('\n') + '\n';
+function readBackup(t) {
+  const names = new Map(Object.entries(LISTS).map(([s, n]) => [fold(n), s])), ids = new Map(I.map((x, i) => [x.id, i])), got = new Set(), bad = []; let seq = '';
+  for (const raw of t.split(/\r\n?|\n/)) {
+    const l = raw.replace(/^[\s>\uFEFF]+/, '').trim(); if (!l || /^prog index collection/i.test(l)) continue; // email replies add ">"
+    const sp = l.match(/^special (\d+)\b/i), m = l.match(/^([^:]+):(.*)$/);
+    if (sp) { seq = ''; ids.has(+sp[1]) ? got.add(ids.get(+sp[1])) : bad.push(l); continue; }
+    let list = l; if (m) { seq = names.get(fold(m[1])) || ''; list = m[2]; }
+    if (!seq || !m && !/^[\d\s,;–—-]+$/.test(l)) { bad.push(l); continue; } // a line of bare numbers carries on the list above, in case an email wrapped it
+    const r = parse(list, seq); r.got.forEach(i => got.add(i)); bad.push(...r.bad.map(b => `${LISTS[seq]} ${b}`));
+  } return { got, bad, t };
+}
+let found = null, undo = null, backupSay = '';          // a copy waiting to be brought back, and the list as it was before the last one
+function backupMsg() {
+  const said = backupSay ? `<p>${esc(backupSay)}</p>` : '';
+  if (!found) return `${said}${undo ? '<div class="bar"><button class="btn" data-backup="undo">Undo</button></div>' : ''}`;
+  const { got, bad } = found, add = [...got].filter(i => !have.has(i)).length, lose = [...have].filter(i => !got.has(i)).length;
+  return `${said}<p><b>${plural(got.size, 'issue')} found${got.size ? add ? `, ${nf(add)} not in your collection yet` : ', all in your collection already' : ''}.</b></p>
+${bad.length ? `<p class="bad">Not recognised: ${esc(bad.slice(0, 5).join('; '))}${bad.length > 5 ? ` and ${nf(bad.length - 5)} more` : ''}</p>` : ''}
+${got.size && lose ? `<p class="sub">Replacing would remove ${plural(lose, 'issue')} that ${lose === 1 ? 'isn’t' : 'aren’t'} in this copy.</p>` : ''}
+<div class="bar">${add ? '<button class="btn own" aria-pressed="true" data-backup="add">Add to my collection</button>' : ''}${got.size && lose ? '<button class="btn" data-backup="replace">Replace my collection</button>' : ''}</div>`;
+}
+const showBackup = () => { const e = $('#backup'); if (e) e.innerHTML = backupMsg(); };
+async function backup(what) {
+  if (!ready) return;
+  if (what === 'go') { const h = $('#backuphead'); h.focus({ preventScroll: true }); h.scrollIntoView(); return; }
+  if (what === 'copy' || what === 'file') {
+    const t = backupText();
+    if (!have.size) backupSay = 'Your collection is empty, so there’s nothing to copy yet.';
+    else if (what === 'copy') { try { await navigator.clipboard.writeText(t); backupSay = `Copied ${plural(have.size, 'issue')}. Paste it into a note or an email to yourself.`; } catch { backupSay = 'Your browser didn’t allow copying. Try “Save as a file” instead.'; } }
+    else {
+      const d = new Date(), a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/plain' }));
+      a.download = `prog-index-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.txt`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); backupSay = `Made a file listing ${plural(have.size, 'issue')}.`;
+    }
+    showBackup(); return;
+  }
+  const old = have;
+  if (what === 'undo' && undo) { have = undo; changed(); backupSay = 'Put back as it was.'; }
+  else if (found && (what === 'add' || what === 'replace')) {
+    have = what === 'add' ? new Set([...have, ...found.got]) : new Set(found.got); changed(); undo = old; found = null;
+    backupSay = `${what === 'add' ? `Added ${plural(have.size - old.size, 'issue')}` : 'Replaced'}. You now have ${plural(have.size, 'issue')}.`;
+  } else return;
+  refresh(); (view.querySelector('[data-backup=undo]') || view.querySelector('[data-backup=copy]'))?.focus();
+}
+const lockUI = () => view.querySelectorAll('textarea,[data-tick],[data-backup],#restorefile').forEach(e => e.disabled = !ready);
 const refresh = () => { const y = scrollY; route(true); scrollTo(0, y); };
 
 // ---------- moving about
@@ -329,7 +382,7 @@ function route(keep) {
   else html = !h || h === 'home' ? V.home() : V[h] && ['strips', 'creators', 'collection', 'help'].includes(h) ? V[h]() : V.none();
   view.innerHTML = html; page(); lockUI();
 }
-addEventListener('hashchange', () => { typed = ''; qBox.value = ''; route(); if (view.getBoundingClientRect().top < 0) view.scrollIntoView(); });
+addEventListener('hashchange', () => { found = null; backupSay = ''; typed = ''; qBox.value = ''; route(); if (view.getBoundingClientRect().top < 0) view.scrollIntoView(); });
 let wait; const search = () => { typed = qBox.value.trim(); route(true); };
 qBox.addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(search, 160); });
 $('#find').addEventListener('submit', e => { e.preventDefault(); clearTimeout(wait); search(); const t = fold(typed).match(/^(?:prog )?(\d+)$/); if (t && slugI.has('prog-' + t[1])) location.hash = 'prog-' + t[1]; });
@@ -339,14 +392,17 @@ document.addEventListener('click', e => {
   if (b.id === 'more') page();
   else if (b.dataset.role) { st.role = b.dataset.role; route(true); view.querySelector(`[data-role=${st.role}]`)?.focus(); }
   else if (b.dataset.set) { const k = b.dataset.set; st[k] = !st[k]; refresh(); view.querySelector(`[data-set=${k}]`)?.focus(); }
+  else if (b.dataset.backup) backup(b.dataset.backup);
   else if (b.dataset.own && ready) { const i = +b.dataset.own; have.has(i) ? have.delete(i) : have.add(i); changed(); refresh(); view.querySelector('[data-own]')?.focus(); }
 });
-view.addEventListener('change', e => {
+view.addEventListener('change', async e => {
+  if (e.target.id === 'restorefile' && e.target.files[0]) { const t = await e.target.files[0].text(), b = $('#restore'); if (b) { b.value = t; b.dispatchEvent(new Event('input', { bubbles: true })); } }
   if (e.target.id === 'pub') { st.pub = e.target.value; refresh(); $('#pub')?.focus(); }
   if (e.target.dataset.tick) { const i = +e.target.dataset.tick; e.target.checked ? have.add(i) : have.delete(i); changed(); }
 });
 view.addEventListener('input', e => {
   if (e.target.id === 't') { st.t = e.target.value; const p = e.target.selectionStart; refresh(); const t = $('#t'); t.focus(); t.setSelectionRange(p, p); }
+  if (e.target.id === 'restore') { backupSay = ''; found = e.target.value.trim() ? readBackup(e.target.value) : null; showBackup(); }
   const s = e.target.dataset.seq; if (!s) return;
   const { got, bad } = parse(e.target.value, s); I.forEach((x, i) => { if (x.seq === s) got.has(i) ? have.add(i) : have.delete(i); }); changed();
   const n = $('#n-' + s); n.textContent = `${nf(got.size)} of ${nf(I.filter(x => x.seq === s).length)}` + (bad.length ? `. Check: ${bad.slice(0, 4).join(', ')}` : ''); n.className = bad.length ? 'bad' : '';
