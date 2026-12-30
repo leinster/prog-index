@@ -73,14 +73,14 @@ for r in base:
     elif s['grp'] == 'megazine':
         seq, v = MEG[sid]; label, order = f'Megazine {v+" " if v else ""}#{n}', n
     else:
-        yr = (r['key_date'] or r['on_sale_date'] or '')[:4]
+        yr = (r['key_date'] or r['on_sale_date'] or str(s['year_began'] or ''))[:4]
         num2 = '' if num in ('[nn]', '') else num
         label = re.sub(r'\s*\[.*?\]', '', s['name'])
         label += f' {num2}' if num2 and num2 not in label else ''
         if yr and yr not in label: label += f' ({yr})'
         seq, order, n = 's', 0, r['id']
     d = r['key_date'] or r['on_sale_date'] or ''
-    issues.append(dict(id=r['id'], seq=seq, n=n, label=label, order=order, date=d, pub=r['publication_date'] or ''))
+    issues.append(dict(y0=int(s['year_began'] or 0), id=r['id'], seq=seq, n=n, label=label, order=order, date=d, pub=r['publication_date'] or ''))
 SEQS = 'p x m1 m2 m3 m4 m5 s'.split()
 line = lambda i: 'p' if i['seq'] in 'px' else 'm' if i['seq'][0] == 'm' else 's'
 issues.sort(key=lambda i: ('pms'.index(line(i)), 0 if line(i) == 'p' else SEQS.index(i['seq']), i['order'], i['date'], i['label']))
@@ -93,7 +93,7 @@ for ln in 'pm':
         a = [x for x in known if x[0] < k][-1:]; b = [x for x in known if x[0] > k][:1]
         i['yr'] = int(a[0][1] + (b[0][1] - a[0][1]) * (k - a[0][0]) / (b[0][0] - a[0][0])) if a and b else int((a or b)[0][1])
 for i in issues:
-    i.setdefault('yr', int(i['date'][:4]) if i['date'] else 0)
+    i.setdefault('yr', int(i['date'][:4]) if i['date'] else i['y0'])
 def tm(d):
     y, m, dd = int(d[:4]), int(d[5:7] or 0), int(d[8:10] or 0); return round(y + max(m-1, 0)/12 + max(dd-1, 0)/372, 3)
 for ln in 'pms':   # a sortable time for every issue, dated or not
